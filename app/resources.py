@@ -1,5 +1,9 @@
+import io
 import logging
 import math
+import os
+import tempfile
+import zipfile
 from flask import Blueprint, current_app, g, jsonify, request
 from sqlalchemy import or_
 
@@ -11,6 +15,238 @@ resources_bp = Blueprint("resources", __name__, url_prefix="/resources")
 logger = logging.getLogger(__name__)
 
 VALID_STATUSES = {"pending", "approved", "rejected"}
+_ALLOWED_TEXT_CONTROL_BYTES = frozenset({0x09, 0x0A, 0x0B, 0x0C, 0x0D})
+_VALID_TEXT_BYTES = bytes(
+    b for b in range(256)
+    if not (b == 0x00 or (b < 0x20 and b not in _ALLOWED_TEXT_CONTROL_BYTES) or b == 0x7F)
+)
+_SPOOLED_MEMORY_THRESHOLD_BYTES = 512 * 1024
+_STREAM_COPY_CHUNK_BYTES = 65536
+
+
+def _format_size_limit_mib(size_bytes):
+    """Format byte size limit cleanly in MiB for user-facing error messages."""
+    mib = size_bytes / (1024 * 1024)
+    return f"{int(mib)} MiB" if mib.is_integer() else f"{mib:.1f} MiB"
+
+
+def _close_temp_stream(file, original_stream):
+    """Close temporary spooled stream if validation replaced the original stream."""
+    current_stream = getattr(file, "stream", None) if file is not None else None
+    if current_stream is not None and current_stream is not original_stream:
+        try:
+            current_stream.close()
+        except Exception:
+            pass
+
+
+def _is_stream_seekable(stream):
+    """Return True only if stream supports tell() and seek() without raising."""
+    try:
+        if not stream.seekable():
+            return False
+        pos = stream.tell()
+        stream.seek(pos)
+        return True
+    except (AttributeError, io.UnsupportedOperation, OSError, ValueError):
+        return False
+
+
+def _prepare_seekable_stream(file, max_file_size):
+    """Ensure file.stream is seekable and measure size without buffering large payloads in RAM.
+
+    Non-seekable streams are copied in bounded chunks into a SpooledTemporaryFile up to
+    max_file_size + 1 bytes so oversized or empty payloads are rejected early.
+    Returns (file_size, error_message).
+    """
+    stream = getattr(file, "stream", None)
+    if stream is None:
+        return 0, "Resource file stream is unreadable."
+
+    if _is_stream_seekable(stream):
+        try:
+            stream.seek(0, os.SEEK_END)
+            size = stream.tell()
+            stream.seek(0)
+            return size, None
+        except (AttributeError, io.UnsupportedOperation, OSError, ValueError):
+            return 0, "Unable to read uploaded file stream."
+
+    spooled = tempfile.SpooledTemporaryFile(
+        max_size=_SPOOLED_MEMORY_THRESHOLD_BYTES, mode="w+b"
+    )
+    transferred = False
+    total = 0
+    try:
+        while total <= max_file_size:
+            chunk = stream.read(_STREAM_COPY_CHUNK_BYTES)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_file_size:
+                return total, (
+                    f"File size exceeds maximum allowed limit of "
+                    f"{_format_size_limit_mib(max_file_size)}."
+                )
+            spooled.write(chunk)
+
+        if total == 0:
+            return 0, "Uploaded file is empty. Zero-byte files are not allowed."
+
+        spooled.seek(0)
+        file.stream = spooled
+        transferred = True
+        return total, None
+    except (AttributeError, io.UnsupportedOperation, OSError, ValueError):
+        return 0, "Unable to read uploaded file stream."
+    finally:
+        if not transferred:
+            try:
+                spooled.close()
+            except Exception:
+                pass
+
+
+def _validate_file_signature(stream, ext):
+    """Validate file magic bytes and container structure using bounded reads.
+
+    Limitations:
+      - .doc, .ppt, and .xls share the OLE2 compound binary header; signature
+        validation confirms OLE2 container format rather than specific sub-stream schema.
+      - .docx, .pptx, and .xlsx verify ZIP header, maximum entry count, and OOXML
+        central-directory entries without decompressing archive payloads; encrypted OOXML
+        (OLE2-wrapped) is rejected.
+      - .txt has no magic-byte file signature; validation scans the full stream in bounded
+        chunks for NUL or non-text control bytes and cannot verify semantic text safety.
+    """
+    chunk_bytes = current_app.config.get("UPLOAD_SIGNATURE_CHUNK_BYTES", 8192)
+    try:
+        stream.seek(0)
+        header = stream.read(chunk_bytes)
+        stream.seek(0)
+    except (AttributeError, io.UnsupportedOperation, OSError, ValueError):
+        return "Unable to inspect uploaded file stream."
+
+    if ext == ".pdf":
+        normalized_header = header.lstrip(b"\xef\xbb\xbf \t\r\n")
+        if not normalized_header.startswith(b"%PDF-"):
+            return "Invalid PDF file signature. File content does not match '.pdf' extension."
+        return None
+
+    if ext in {".doc", ".ppt", ".xls"}:
+        ole2_sig = current_app.config.get("OLE2_SIGNATURE", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")
+        if not header.startswith(ole2_sig):
+            return f"Invalid file signature. File content does not match '{ext}' format."
+        return None
+
+    ooxml_prefixes = current_app.config.get("OOXML_REQUIRED_PREFIXES", {})
+    if ext in ooxml_prefixes:
+        zip_sig = current_app.config.get("ZIP_SIGNATURE", b"PK\x03\x04")
+        if not header.startswith(zip_sig):
+            return f"Invalid file signature. File content does not match '{ext}' format."
+        required_prefix = ooxml_prefixes[ext]
+        max_zip_entries = current_app.config.get("MAX_OOXML_ZIP_ENTRIES", 1000)
+        try:
+            with zipfile.ZipFile(stream, "r") as zf:
+                entries = zf.infolist()
+                if len(entries) > max_zip_entries:
+                    return (
+                        f"Invalid '{ext}' archive: ZIP entry count ({len(entries)}) "
+                        f"exceeds maximum allowed limit of {max_zip_entries}."
+                    )
+                names = [info.filename.lower() for info in entries]
+        except (zipfile.BadZipFile, OSError, ValueError):
+            return f"Invalid or corrupted '{ext}' archive structure."
+        finally:
+            try:
+                stream.seek(0)
+            except (AttributeError, io.UnsupportedOperation, OSError, ValueError):
+                pass
+
+        if "[content_types].xml" not in names or not any(
+            name.startswith(required_prefix) for name in names
+        ):
+            return f"Invalid '{ext}' file structure. Archive does not match expected Office Open XML format."
+        return None
+
+    if ext == ".txt":
+        try:
+            stream.seek(0)
+            while True:
+                chunk = stream.read(chunk_bytes)
+                if not chunk:
+                    break
+                if chunk.translate(None, _VALID_TEXT_BYTES):
+                    return "Invalid plain text file content. Binary or control characters are not allowed in '.txt' files."
+        except (AttributeError, io.UnsupportedOperation, OSError, ValueError):
+            return "Unable to validate plain text file content."
+        finally:
+            try:
+                stream.seek(0)
+            except (AttributeError, io.UnsupportedOperation, OSError, ValueError):
+                pass
+        return None
+
+    return f"Unsupported file extension '{ext}'."
+
+
+def _validate_upload_file(file):
+    """Validate uploaded file presence, extension, MIME type, size, and signature.
+
+    Always resets file.stream position to 0 before returning on success.
+    Returns None when valid, or an error message string when invalid.
+    """
+    if file is None or not file.filename or not file.filename.strip():
+        return "Resource file is required"
+
+    basename = os.path.basename(file.filename.strip())
+    stem, ext = os.path.splitext(basename)
+    ext = ext.lower()
+
+    if not stem.strip() or not ext:
+        return "Uploaded file must have a valid filename and extension"
+
+    allowed_extensions = current_app.config.get("ALLOWED_UPLOAD_EXTENSIONS", frozenset())
+    if ext not in allowed_extensions:
+        allowed_list = ", ".join(sorted(allowed_extensions))
+        return f"Unsupported file extension '{ext}'. Allowed formats: {allowed_list}"
+
+    raw_mime = (file.content_type or "").split(";")[0].strip().lower()
+    allowed_mimes = current_app.config.get("ALLOWED_UPLOAD_MIME_TYPES", {}).get(ext, frozenset())
+    if not raw_mime or raw_mime not in allowed_mimes:
+        return f"Invalid MIME type '{raw_mime or 'unknown'}' for '{ext}' file."
+
+    original_stream = getattr(file, "stream", None)
+    max_file_size = current_app.config.get("MAX_UPLOAD_FILE_SIZE", 10 * 1024 * 1024)
+    file_size, stream_error = _prepare_seekable_stream(file, max_file_size)
+    if stream_error:
+        _close_temp_stream(file, original_stream)
+        return stream_error
+
+    try:
+        if file_size == 0:
+            _close_temp_stream(file, original_stream)
+            return "Uploaded file is empty. Zero-byte files are not allowed."
+
+        if file_size > max_file_size:
+            _close_temp_stream(file, original_stream)
+            return f"File size exceeds maximum allowed limit of {_format_size_limit_mib(max_file_size)}."
+
+        sig_error = _validate_file_signature(file.stream, ext)
+        if sig_error:
+            _close_temp_stream(file, original_stream)
+            return sig_error
+
+        try:
+            file.stream.seek(0)
+        except (AttributeError, io.UnsupportedOperation, OSError, ValueError):
+            _close_temp_stream(file, original_stream)
+            return "Unable to reset uploaded file stream."
+    except Exception:
+        _close_temp_stream(file, original_stream)
+        raise
+
+    return None
 
 
 def record_activity_log(user_id, action, detail):
@@ -251,10 +487,12 @@ def upload_resource():
     if len(title) > 200:
         return jsonify({"error": "Title must not exceed 200 characters"}), 400
 
-    if not file or not file.filename:
-        return jsonify({"error": "Resource file is required"}), 400
-
+    original_stream = getattr(file, "stream", None)
     try:
+        validation_error = _validate_upload_file(file)
+        if validation_error:
+            return jsonify({"error": validation_error}), 400
+
         # Stream file to S3
         s3_key = upload_file_to_s3(
             file_obj=file.stream,
@@ -289,7 +527,9 @@ def upload_resource():
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error publishing resource: {e}")
-        return jsonify({"error": f"Failed to publish resource: {str(e)}"}), 500
+        return jsonify({"error": "Failed to publish resource due to an internal error"}), 500
+    finally:
+        _close_temp_stream(file, original_stream)
 
 
 @resources_bp.route("/<int:resource_id>", methods=["PUT", "PATCH"])

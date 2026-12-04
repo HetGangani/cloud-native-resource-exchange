@@ -43,7 +43,7 @@ services:
       retries: 5
 
   minio:
-    image: minio/minio:latest
+    image: chainguard/minio:latest
     container_name: sentinel-minio
     command: server /data --console-address ":9001"
     ports:

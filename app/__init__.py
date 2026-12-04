@@ -1,6 +1,6 @@
 import logging
 import os
-from flask import Flask, send_from_directory
+from flask import Flask, jsonify, send_from_directory
 from sqlalchemy import text
 from flask_migrate import Migrate
 
@@ -9,12 +9,18 @@ from app.models import db, User
 from app.health import health_bp
 from app.auth import auth_bp
 from app.resources import resources_bp
+from app.admin import admin_bp
 from app.metrics import init_observability
 
 
 def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
+
+    if not app.config.get("MAX_CONTENT_LENGTH"):
+        max_upload_bytes = app.config.get("MAX_UPLOAD_FILE_SIZE", 10 * 1024 * 1024)
+        overhead_bytes = app.config.get("MULTIPART_OVERHEAD_BYTES", 1024 * 1024)
+        app.config["MAX_CONTENT_LENGTH"] = max_upload_bytes + overhead_bytes
 
     # Configure structured logging for stdout / CloudWatch
     log_level = getattr(logging, app.config.get("LOG_LEVEL", "INFO").upper(), logging.INFO)
@@ -33,6 +39,16 @@ def create_app(config_class=Config):
     app.register_blueprint(health_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(resources_bp)
+    app.register_blueprint(admin_bp)
+
+    @app.errorhandler(413)
+    def handle_request_entity_too_large(_error):
+        max_bytes = app.config.get("MAX_UPLOAD_FILE_SIZE", 10 * 1024 * 1024)
+        max_mib = max_bytes / (1024 * 1024)
+        limit_label = f"{int(max_mib)} MiB" if max_mib.is_integer() else f"{max_mib:.1f} MiB"
+        return jsonify({
+            "error": f"Request payload too large. Maximum allowed file size is {limit_label}."
+        }), 413
 
     @app.route("/")
     def home():

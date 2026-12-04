@@ -302,7 +302,7 @@
       z-index: 10;
     }
 
-    #dashboardView {
+    #dashboardView, #activityLogsView {
       display: none;
       flex: 1;
       max-width: 1200px;
@@ -311,6 +311,130 @@
       padding: 2rem 1.5rem;
       position: relative;
       z-index: 10;
+    }
+
+    /* Activity Logs Table & Controls */
+    .activity-controls {
+      display: flex;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .activity-select {
+      min-width: 220px;
+      width: auto;
+      padding: 0.6rem 0.9rem;
+    }
+
+    .activity-pagination {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      flex-wrap: wrap;
+    }
+
+    .pagination-label {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .table-container {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      overflow-x: auto;
+    }
+
+    .activity-table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 720px;
+      font-size: 0.88rem;
+    }
+
+    .activity-table th {
+      text-align: left;
+      padding: 0.9rem 1rem;
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      background: rgba(255, 255, 255, 0.03);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .activity-table td {
+      padding: 0.9rem 1rem;
+      border-bottom: 1px solid var(--border-subtle);
+      vertical-align: top;
+      color: var(--text-main);
+    }
+
+    .activity-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .activity-table tbody tr:hover {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .activity-ts {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .activity-user {
+      font-weight: 600;
+      color: var(--accent-cyan);
+      white-space: nowrap;
+    }
+
+    .activity-detail {
+      color: var(--text-muted);
+      line-height: 1.45;
+      word-break: break-word;
+    }
+
+    .action-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.22rem 0.6rem;
+      border-radius: 9999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      white-space: nowrap;
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--accent-cyan);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+
+    .action-badge-success {
+      background: rgba(16, 185, 129, 0.14);
+      color: var(--accent-emerald);
+      border-color: rgba(16, 185, 129, 0.3);
+    }
+
+    .action-badge-warn {
+      background: rgba(245, 158, 11, 0.14);
+      color: var(--accent-amber);
+      border-color: rgba(245, 158, 11, 0.3);
+    }
+
+    .action-badge-danger {
+      background: rgba(244, 63, 94, 0.14);
+      color: var(--accent-rose);
+      border-color: rgba(244, 63, 94, 0.3);
+    }
+
+    .btn-nav-active {
+      border-color: var(--border-accent);
+      color: var(--accent-cyan);
+      background: rgba(56, 189, 248, 0.1);
     }
 
     /* Auth Card Styles */
@@ -850,6 +974,11 @@
             <span class="role-badge" id="roleBadge">User</span>
           </div>
 
+          <div id="adminNavControls" style="display:none; align-items:center; gap:0.5rem;">
+            <button type="button" class="btn btn-secondary" id="navResourcesBtn" onclick="navigateTo('#/dashboard')">Resources</button>
+            <button type="button" class="btn btn-secondary" id="navActivityLogsBtn" onclick="navigateTo('#/admin/activity-logs')">Activity Logs</button>
+          </div>
+
           <button class="btn btn-primary" id="openUploadBtn" onclick="openUploadModal()">
             <svg style="width:16px;height:16px;fill:currentColor" viewBox="0 0 24 24">
               <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
@@ -992,6 +1121,62 @@
     </div>
   </main>
 
+  <!-- Admin-Only Activity Logs View -->
+  <main id="activityLogsView">
+    <section class="hero-panel">
+      <h1 class="hero-title">Administrator Activity Logs</h1>
+      <p class="hero-desc">
+        Read-only audit trail of authentication, resource publishing, moderation, and access-control events.
+      </p>
+
+      <div class="activity-controls">
+        <select id="activityActionFilter" class="form-input activity-select" aria-label="Filter by action" onchange="handleActivityActionChange()">
+          <option value="">All Actions</option>
+          <option value="user_registered">user_registered</option>
+          <option value="login_success">login_success</option>
+          <option value="login_failed">login_failed</option>
+          <option value="logout">logout</option>
+          <option value="resource_published">resource_published</option>
+          <option value="resource_updated">resource_updated</option>
+          <option value="resource_approved">resource_approved</option>
+          <option value="resource_rejected">resource_rejected</option>
+          <option value="resource_deleted">resource_deleted</option>
+          <option value="access_denied">access_denied</option>
+        </select>
+        <button type="button" class="btn btn-secondary" id="refreshActivityLogsBtn" onclick="loadActivityLogs()">Refresh</button>
+      </div>
+    </section>
+
+    <div class="section-header" style="flex-wrap:wrap; gap:1rem;">
+      <div class="section-title">
+        Audit Events
+        <span class="resource-counter" id="activityLogCount">0</span>
+      </div>
+
+      <div class="activity-pagination">
+        <span class="pagination-label" id="activityPaginationInfo">Page 1 of 1</span>
+        <button type="button" class="btn btn-secondary" id="activityPrevBtn" onclick="changeActivityPage(-1)" disabled>Previous</button>
+        <button type="button" class="btn btn-secondary" id="activityNextBtn" onclick="changeActivityPage(1)" disabled>Next</button>
+      </div>
+    </div>
+
+    <div id="activityLogsStatus" class="empty-state" style="display:none; margin-bottom:1rem;"></div>
+
+    <div class="table-container" id="activityLogsTableWrapper">
+      <table class="activity-table">
+        <thead>
+          <tr>
+            <th>Timestamp</th>
+            <th>User</th>
+            <th>Action</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody id="activityLogsTableBody"></tbody>
+      </table>
+    </div>
+  </main>
+
   <!-- Upload Modal (Authenticated Only) -->
   <div class="modal-backdrop" id="uploadModal">
     <div class="modal">
@@ -1012,7 +1197,10 @@
           <label class="form-label">Resource File (Streams directly to S3)</label>
           <div class="file-dropzone" onclick="document.getElementById('uploadFile').click()">
             <div id="dropzoneText">Click to select file</div>
-            <input type="file" id="uploadFile" style="display:none;" onchange="updateFileLabel(this)" required>
+            <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.45rem;">
+              Allowed formats: PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX, TXT &bull; Max size: 10 MiB
+            </div>
+            <input type="file" id="uploadFile" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt" style="display:none;" onchange="updateFileLabel(this)" required>
           </div>
         </div>
         <div style="display:flex; justify-content:flex-end; gap:0.75rem; margin-top:1.5rem;">
@@ -1058,6 +1246,9 @@
     let includeUnapproved = false;
     let searchDebounceTimeout = null;
     let isVerifyingSession = false;
+    let activityLogsPage = 1;
+    let activityLogsTotalPages = 1;
+    const ACTIVITY_LOGS_PER_PAGE = 20;
 
     // Toast helper
     function showToast(msg, isError = false) {
@@ -1099,6 +1290,30 @@
       }
     }
 
+    function clearActivityLogsDom() {
+      const tbody = document.getElementById('activityLogsTableBody');
+      if (tbody) tbody.textContent = '';
+      const countEl = document.getElementById('activityLogCount');
+      if (countEl) countEl.textContent = '0';
+      const infoEl = document.getElementById('activityPaginationInfo');
+      if (infoEl) infoEl.textContent = 'Page 1 of 1';
+      const statusEl = document.getElementById('activityLogsStatus');
+      if (statusEl) {
+        statusEl.style.display = 'none';
+        statusEl.textContent = '';
+      }
+      const wrapperEl = document.getElementById('activityLogsTableWrapper');
+      if (wrapperEl) wrapperEl.style.display = 'none';
+      const prevBtn = document.getElementById('activityPrevBtn');
+      if (prevBtn) prevBtn.disabled = true;
+      const nextBtn = document.getElementById('activityNextBtn');
+      if (nextBtn) nextBtn.disabled = true;
+      const filterEl = document.getElementById('activityActionFilter');
+      if (filterEl) filterEl.value = '';
+      activityLogsPage = 1;
+      activityLogsTotalPages = 1;
+    }
+
     // Clear client-side authentication session
     function clearSession() {
       localStorage.removeItem('sentinel_token');
@@ -1112,6 +1327,12 @@
       if (grid) grid.innerHTML = '';
       const counter = document.getElementById('resourceCount');
       if (counter) counter.textContent = '0';
+
+      const adminNavControls = document.getElementById('adminNavControls');
+      if (adminNavControls) adminNavControls.style.display = 'none';
+      const activityView = document.getElementById('activityLogsView');
+      if (activityView) activityView.style.display = 'none';
+      clearActivityLogsDom();
     }
 
     // Verify session integrity with backend /auth/me
@@ -1143,12 +1364,15 @@
       const rawHash = window.location.hash || '';
       const cleanHash = rawHash.split('?')[0].toLowerCase();
 
-      // Protected routes: #/dashboard, #/resources, or root /
+      // Protected routes: #/dashboard, #/resources, #/admin/activity-logs, or root /
       const isPublicRoute = (cleanHash === '#/login' || cleanHash === '#/register');
+      const isActivityLogsRoute = (cleanHash === '#/admin/activity-logs' || cleanHash === '#/activity-logs');
       const authView = document.getElementById('authView');
       const dashboardView = document.getElementById('dashboardView');
+      const activityLogsView = document.getElementById('activityLogsView');
       const authHeaderControls = document.getElementById('authHeaderControls');
       const unauthHeaderControls = document.getElementById('unauthHeaderControls');
+      const adminNavControls = document.getElementById('adminNavControls');
       const redirectBanner = document.getElementById('redirectBanner');
 
       // Check authentication state
@@ -1156,7 +1380,10 @@
         // Unauthenticated visitor
         authHeaderControls.style.display = 'none';
         unauthHeaderControls.style.display = 'block';
+        adminNavControls.style.display = 'none';
         dashboardView.style.display = 'none';
+        activityLogsView.style.display = 'none';
+        clearActivityLogsDom();
 
         if (!isPublicRoute) {
           // Attempting to access protected page without login -> save intended destination
@@ -1195,26 +1422,48 @@
           return;
         }
 
-        // Render Dashboard View
+        const isAdmin = Boolean(currentUser?.is_admin);
+        if (isActivityLogsRoute && !isAdmin) {
+          activityLogsView.style.display = 'none';
+          clearActivityLogsDom();
+          showToast('Administrator privileges required to view Activity Logs.', true);
+          navigateTo('#/dashboard');
+          return;
+        }
+
         authView.style.display = 'none';
-        dashboardView.style.display = 'block';
         authHeaderControls.style.display = 'flex';
         unauthHeaderControls.style.display = 'none';
 
-        // Update user badge in header
+        // Update user badge and admin controls in header
         document.getElementById('usernameDisplay').textContent = currentUser?.username || 'member';
         const roleBadge = document.getElementById('roleBadge');
-        if (currentUser?.is_admin) {
+        const navResourcesBtn = document.getElementById('navResourcesBtn');
+        const navActivityLogsBtn = document.getElementById('navActivityLogsBtn');
+
+        if (isAdmin) {
           roleBadge.textContent = 'Admin';
           roleBadge.className = 'role-badge role-admin';
           document.getElementById('adminFilterPills').style.display = 'flex';
+          adminNavControls.style.display = 'flex';
+          navResourcesBtn.classList.toggle('btn-nav-active', !isActivityLogsRoute);
+          navActivityLogsBtn.classList.toggle('btn-nav-active', isActivityLogsRoute);
         } else {
           roleBadge.textContent = 'User';
           roleBadge.className = 'role-badge role-user';
           document.getElementById('adminFilterPills').style.display = 'none';
+          adminNavControls.style.display = 'none';
         }
 
-        loadResources(document.getElementById('searchInput').value);
+        if (isActivityLogsRoute) {
+          dashboardView.style.display = 'none';
+          activityLogsView.style.display = 'block';
+          loadActivityLogs();
+        } else {
+          activityLogsView.style.display = 'none';
+          dashboardView.style.display = 'block';
+          loadResources(document.getElementById('searchInput').value);
+        }
       }
     }
 
@@ -1397,10 +1646,47 @@
       document.getElementById('dropzoneText').textContent = 'Click to select file';
     }
 
-    function updateFileLabel(input) {
-      if (input.files && input.files[0]) {
-        document.getElementById('dropzoneText').textContent = 'Selected: ' + input.files[0].name;
+    const MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024;
+    const ALLOWED_UPLOAD_EXTENSIONS = ['.pdf', '.doc', '.docx', '.ppt', '.pptx', '.xls', '.xlsx', '.txt'];
+
+    function formatFileSize(bytes) {
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
+    }
+
+    function validateSelectedFile(file) {
+      if (!file || !file.name) {
+        return 'Please select a valid file.';
       }
+      const dotIdx = file.name.lastIndexOf('.');
+      const ext = dotIdx > 0 ? file.name.slice(dotIdx).toLowerCase() : '';
+      if (!ext || !ALLOWED_UPLOAD_EXTENSIONS.includes(ext)) {
+        return `Unsupported file format${ext ? ` (${ext})` : ''}. Allowed: PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX, TXT.`;
+      }
+      if (file.size === 0) {
+        return 'Selected file is empty (0 bytes). Empty files cannot be uploaded.';
+      }
+      if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+        return `File size (${formatFileSize(file.size)}) exceeds the 10 MiB limit.`;
+      }
+      return null;
+    }
+
+    function updateFileLabel(input) {
+      const file = input.files && input.files[0];
+      if (!file) {
+        document.getElementById('dropzoneText').textContent = 'Click to select file';
+        return;
+      }
+      const validationError = validateSelectedFile(file);
+      if (validationError) {
+        showToast(validationError, true);
+        input.value = '';
+        document.getElementById('dropzoneText').textContent = 'Click to select file';
+        return;
+      }
+      document.getElementById('dropzoneText').textContent = `Selected: ${file.name} (${formatFileSize(file.size)})`;
     }
 
     // Search and filter
@@ -1551,6 +1837,148 @@
       }
     }
 
+    function getActivityBadgeClass(action) {
+      if (action === 'login_success' || action === 'resource_approved' || action === 'user_registered') {
+        return 'action-badge action-badge-success';
+      }
+      if (action === 'login_failed' || action === 'access_denied' || action === 'resource_rejected' || action === 'resource_deleted') {
+        return 'action-badge action-badge-danger';
+      }
+      if (action === 'resource_published' || action === 'resource_updated' || action === 'logout') {
+        return 'action-badge action-badge-warn';
+      }
+      return 'action-badge';
+    }
+
+    function handleActivityActionChange() {
+      activityLogsPage = 1;
+      loadActivityLogs();
+    }
+
+    function changeActivityPage(delta) {
+      const nextPage = activityLogsPage + delta;
+      if (nextPage < 1 || nextPage > activityLogsTotalPages) return;
+      activityLogsPage = nextPage;
+      loadActivityLogs();
+    }
+
+    async function loadActivityLogs() {
+      if (!authToken || !currentUser?.is_admin) {
+        handleRoute();
+        return;
+      }
+
+      const statusEl = document.getElementById('activityLogsStatus');
+      const wrapperEl = document.getElementById('activityLogsTableWrapper');
+      const tbody = document.getElementById('activityLogsTableBody');
+      const countEl = document.getElementById('activityLogCount');
+      const infoEl = document.getElementById('activityPaginationInfo');
+      const prevBtn = document.getElementById('activityPrevBtn');
+      const nextBtn = document.getElementById('activityNextBtn');
+      const actionFilter = document.getElementById('activityActionFilter')?.value || '';
+
+      statusEl.textContent = 'Loading activity logs...';
+      statusEl.style.display = 'block';
+      wrapperEl.style.display = 'none';
+      prevBtn.disabled = true;
+      nextBtn.disabled = true;
+
+      let url = `/admin/activity-logs?page=${activityLogsPage}&per_page=${ACTIVITY_LOGS_PER_PAGE}`;
+      if (actionFilter) {
+        url += `&action=${encodeURIComponent(actionFilter)}`;
+      }
+
+      try {
+        const res = await fetch(url, {
+          headers: { 'Authorization': `Bearer ${authToken}` }
+        });
+
+        if (res.status === 401) {
+          clearSession();
+          showToast('Session expired. Please sign in again.', true);
+          navigateTo('#/login');
+          return;
+        }
+
+        if (res.status === 403) {
+          clearActivityLogsDom();
+          showToast('Administrator privileges required to view Activity Logs.', true);
+          navigateTo('#/dashboard');
+          return;
+        }
+
+        const data = await res.json();
+        if (!res.ok) {
+          statusEl.textContent = data.error || 'Failed to load activity logs.';
+          statusEl.style.display = 'block';
+          wrapperEl.style.display = 'none';
+          return;
+        }
+
+        const items = Array.isArray(data.items) ? data.items : [];
+        const pagination = data.pagination || {};
+        const total = Number(pagination.total || 0);
+        const page = Number(pagination.page || 1);
+        const pages = Math.max(1, Number(pagination.pages || 0));
+
+        activityLogsPage = page;
+        activityLogsTotalPages = pages;
+        countEl.textContent = String(total);
+        infoEl.textContent = `Page ${page} of ${pages} (${total} total)`;
+        prevBtn.disabled = page <= 1;
+        nextBtn.disabled = page >= pages || total === 0;
+
+        tbody.textContent = '';
+
+        if (items.length === 0) {
+          statusEl.textContent = actionFilter
+            ? `No activity logs found for action "${actionFilter}".`
+            : 'No activity logs recorded yet.';
+          statusEl.style.display = 'block';
+          wrapperEl.style.display = 'none';
+          return;
+        }
+
+        items.forEach(log => {
+          const tr = document.createElement('tr');
+
+          const tdTime = document.createElement('td');
+          tdTime.className = 'activity-ts';
+          tdTime.textContent = log.created_at
+            ? new Date(log.created_at).toLocaleString()
+            : 'Unknown';
+
+          const tdUser = document.createElement('td');
+          tdUser.className = 'activity-user';
+          tdUser.textContent = log.username || 'System / Unknown';
+
+          const tdAction = document.createElement('td');
+          const actionSpan = document.createElement('span');
+          actionSpan.className = getActivityBadgeClass(log.action || '');
+          actionSpan.textContent = log.action || 'unknown';
+          tdAction.appendChild(actionSpan);
+
+          const tdDetail = document.createElement('td');
+          tdDetail.className = 'activity-detail';
+          tdDetail.textContent = log.detail || '';
+
+          tr.appendChild(tdTime);
+          tr.appendChild(tdUser);
+          tr.appendChild(tdAction);
+          tr.appendChild(tdDetail);
+          tbody.appendChild(tr);
+        });
+
+        statusEl.style.display = 'none';
+        wrapperEl.style.display = 'block';
+      } catch (err) {
+        tbody.textContent = '';
+        statusEl.textContent = 'Error loading activity logs from backend.';
+        statusEl.style.display = 'block';
+        wrapperEl.style.display = 'none';
+      }
+    }
+
     // Approve endpoint (Admin only)
     async function approveResource(id, reactivate = false) {
       if (!authToken) return;
@@ -1688,15 +2116,22 @@
       const desc = document.getElementById('uploadDescription').value.trim();
       const fileInput = document.getElementById('uploadFile');
 
-      if (!fileInput.files[0]) {
+      const selectedFile = fileInput.files[0];
+      if (!selectedFile) {
         showToast('Please select a file', true);
+        return;
+      }
+
+      const validationError = validateSelectedFile(selectedFile);
+      if (validationError) {
+        showToast(validationError, true);
         return;
       }
 
       const formData = new FormData();
       formData.append('title', title);
       formData.append('description', desc);
-      formData.append('file', fileInput.files[0]);
+      formData.append('file', selectedFile);
 
       const submitBtn = document.getElementById('uploadSubmitBtn');
       submitBtn.textContent = 'Streaming to S3...';

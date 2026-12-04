@@ -81,7 +81,7 @@ def test_normal_user_permitted_operations(mock_presign, mock_upload, mock_delete
         upload_data = {
             "title": "Community Terraform Module",
             "description": "Reusable AWS ECS module",
-            "file": (io.BytesIO(b"terraform code"), "main.tf"),
+            "file": (io.BytesIO(b"%PDF-1.4 terraform guide"), "user_guide.pdf"),
         }
         upload_res = client.post(
             "/resources",
@@ -595,7 +595,7 @@ def test_phase4_new_upload_starts_in_pending_status(mock_upload, client, app, re
     upload_data = {
         "title": "Phase 4 Lifecycle Upload",
         "description": "Initial pending status verification",
-        "file": (io.BytesIO(b"content"), "upload.pdf"),
+        "file": (io.BytesIO(b"%PDF-1.4 content"), "upload.pdf"),
     }
     res = client.post("/resources", data=upload_data, headers=regular_user_headers, content_type="multipart/form-data")
     assert res.status_code == 201

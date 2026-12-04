@@ -21,6 +21,54 @@ class Config:
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 
+    # Upload Validation & Request Size Policy
+    MAX_UPLOAD_FILE_SIZE = int(os.getenv("MAX_UPLOAD_FILE_SIZE", str(10 * 1024 * 1024)))
+    MULTIPART_OVERHEAD_BYTES = int(os.getenv("MULTIPART_OVERHEAD_BYTES", str(1024 * 1024)))
+    MAX_CONTENT_LENGTH = int(
+        os.getenv("MAX_CONTENT_LENGTH", str(MAX_UPLOAD_FILE_SIZE + MULTIPART_OVERHEAD_BYTES))
+    )
+    UPLOAD_SIGNATURE_CHUNK_BYTES = int(os.getenv("UPLOAD_SIGNATURE_CHUNK_BYTES", "8192"))
+    MAX_OOXML_ZIP_ENTRIES = int(os.getenv("MAX_OOXML_ZIP_ENTRIES", "1000"))
+    ALLOWED_UPLOAD_EXTENSIONS = frozenset({
+        ".pdf",
+        ".doc",
+        ".docx",
+        ".ppt",
+        ".pptx",
+        ".xls",
+        ".xlsx",
+        ".txt",
+    })
+    ALLOWED_UPLOAD_MIME_TYPES = {
+        ".pdf": frozenset({"application/pdf", "application/x-pdf"}),
+        ".doc": frozenset({"application/msword"}),
+        ".docx": frozenset({
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/zip",
+            "application/octet-stream",
+        }),
+        ".ppt": frozenset({"application/vnd.ms-powerpoint"}),
+        ".pptx": frozenset({
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "application/zip",
+            "application/octet-stream",
+        }),
+        ".xls": frozenset({"application/vnd.ms-excel"}),
+        ".xlsx": frozenset({
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/zip",
+            "application/octet-stream",
+        }),
+        ".txt": frozenset({"text/plain"}),
+    }
+    OLE2_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+    ZIP_SIGNATURE = b"PK\x03\x04"
+    OOXML_REQUIRED_PREFIXES = {
+        ".docx": "word/",
+        ".pptx": "ppt/",
+        ".xlsx": "xl/",
+    }
+
     # AWS / S3 Configuration
     S3_BUCKET_NAME = os.getenv("S3_BUCKET_NAME", "cloudops-sentinel-resources")
     AWS_REGION = os.getenv("AWS_REGION", "us-east-1")
