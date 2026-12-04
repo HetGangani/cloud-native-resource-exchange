@@ -2,6 +2,7 @@
 venv/
 .venv/
 .venv-recovery/
+.venv-ci-test/
 node_modules/
 __pycache__/
 *.pyc

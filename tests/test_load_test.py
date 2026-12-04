@@ -435,6 +435,10 @@ def test_main_successful_workload(capsys):
 def test_main_env_password_authenticates_without_printing_secret(
     env_var, env_value, monkeypatch, capsys
 ):
+    monkeypatch.delenv("SENTINEL_BASE_URL", raising=False)
+    monkeypatch.delenv("SENTINEL_LOAD_TIMEOUT", raising=False)
+    monkeypatch.delenv("SENTINEL_LOAD_TEST_USER", raising=False)
+    monkeypatch.delenv("ADMIN_USERNAME", raising=False)
     monkeypatch.delenv("SENTINEL_TOKEN", raising=False)
     monkeypatch.delenv("LOAD_TEST_TOKEN", raising=False)
     monkeypatch.delenv("SENTINEL_LOAD_TEST_PASSWORD", raising=False)
